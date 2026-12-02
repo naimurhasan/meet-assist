@@ -1,0 +1,60 @@
+{
+  "manifest_version": 3,
+  "name": "Meet Assist",
+  "version": "0.1.0",
+  "description": "Theater mode, floating share, per-person volume, chat saving, frame capture and local recording for Google Meet.",
+  "permissions": [
+    "clipboardWrite",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://meet.google.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://meet.google.com/*"
+      ],
+      "all_frames": false,
+      "run_at": "document_idle",
+      "js": [
+        "src/shared/ext.js",
+        "src/shared/dom.js",
+        "src/shared/coords.js",
+        "src/shared/room.js",
+        "src/content/identity.js",
+        "src/content/sources.js",
+        "src/shared/debug.js",
+        "src/content/sourcecard.js",
+        "src/content/picker.js",
+        "src/content/theater.js",
+        "src/content/float.js",
+        "src/content/audio.js",
+        "src/content/mixer.js",
+        "src/content/capture.js",
+        "src/content/chat.js",
+        "src/content/chooser.js",
+        "src/content/record.js",
+        "src/content/controlbar.js",
+        "src/content/menu.js",
+        "src/content/index.js"
+      ]
+    }
+  ],
+  "action": {
+    "default_title": "Meet Assist",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

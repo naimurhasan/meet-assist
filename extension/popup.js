@@ -10,6 +10,21 @@ async function activeTab() {
 async function send(action) {
   const tab = await activeTab();
   if (!tab) return;
+  if (action === 'mixer') {
+    try {
+      if (!window.chrome || !window.chrome.tabCapture) {
+        throw new Error('Whole-tab audio control is currently available in Chrome only.');
+      }
+      const result = await MAExt.sendRuntime({ target: 'meet-assist-worker', type: 'toggle', tabId: tab.id });
+      if (!result || !result.ok) throw new Error(result && result.error);
+      if (result.state === 'ready') await MAExt.send(tab.id, { t: 'mixer.open' }).catch(() => {});
+    } catch (error) {
+      note.textContent = error.message || 'Could not start audio control. Reload Meet Assist and try again.';
+      return;
+    }
+    window.close();
+    return;
+  }
   MAExt.send(tab.id, { t: action }).catch(() => {});
   window.close();
 }
@@ -25,6 +40,12 @@ async function refresh() {
   if (!state) return;
   record.dataset.recording = String(state.recording);
   record.firstElementChild.textContent = state.recording ? 'Stop recording' : 'Record this call';
+  const mixer = document.querySelector('[data-send="mixer"]');
+  if (window.chrome && window.chrome.tabCapture) {
+    const captures = await window.chrome.tabCapture.getCapturedTabs().catch(() => []);
+    const active = captures.some((capture) => capture.tabId === tab.id && capture.status === 'active');
+    mixer.firstElementChild.textContent = active ? 'Stop audio control' : 'Start audio control';
+  }
   const theater = document.querySelector('[data-send="theater"]');
   theater.dataset.on = String(state.theater);
 }

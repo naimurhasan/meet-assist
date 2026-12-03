@@ -42,9 +42,6 @@
   }
 
   function callAudio() {
-    root.MAAudio.list();
-    if (root.MAAudio.count()) return root.MAAudio.mixed();
-
     const direct = root.MADom.audioTracks().map((item) => item.track);
     if (!direct.length) return new MediaStream();
 

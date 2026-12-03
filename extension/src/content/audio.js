@@ -1,148 +1,137 @@
 (function (root) {
   const STORE = 'volumes';
-  const entries = new Map();
-  let ctx = null;
-  let sink = null;
-  let counter = 0;
+  let snapshot = [];
+  let tapped = false;
+  let stats = { remote: 0, webaudio: 0, element: 0, slots: 0 };
   let normalize = false;
+  let masterGain = 1;
+  let captureStatus = 'idle';
+  let captureError = '';
   let saved = {};
+  const applied = new Set();
+  const PLACEHOLDER = /^Speaker \d+$/;
 
-  function context() {
-    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
-    if (ctx.state === 'suspended') ctx.resume();
-    return ctx;
-  }
+  const frames = new Map();
+  const labels = new Map();
 
-  function elements() {
-    return root.MADom.mediaElements().filter((el) => el.srcObject.getAudioTracks().length > 0);
-  }
-
-  function shape(audio, entry) {
-    entry.cut.type = 'highpass';
-    entry.cut.frequency.value = normalize ? 90 : 20;
-    entry.press.threshold.value = normalize ? -34 : 0;
-    entry.press.ratio.value = normalize ? 6 : 1;
-    entry.press.knee.value = 28;
-    entry.press.attack.value = 0.004;
-    entry.press.release.value = 0.22;
-  }
-
-  function attach(el) {
-    const key = el.srcObject.getAudioTracks()[0].id;
-    const existing = entries.get(key);
-    if (existing) {
-      existing.el = el;
-      el.muted = true;
-      return existing;
+  function label(entry) {
+    if (!PLACEHOLDER.test(entry.name)) {
+      labels.delete(entry.key);
+      return entry;
     }
-
-    const audio = context();
-    const who = root.MAIdentity.describe(el);
-    counter += 1;
-
-    const entry = {
-      key,
-      el,
-      name: who.name || `Speaker ${counter}`,
-      participant: who.participant,
-      source: audio.createMediaStreamSource(el.srcObject),
-      cut: audio.createBiquadFilter(),
-      press: audio.createDynamicsCompressor(),
-      gain: audio.createGain(),
-      analyser: audio.createAnalyser(),
-      value: 1,
-    };
-    entry.analyser.fftSize = 256;
-    entry.buffer = new Uint8Array(entry.analyser.fftSize);
-    shape(audio, entry);
-
-    entry.source.connect(entry.cut);
-    entry.cut.connect(entry.press);
-    entry.press.connect(entry.gain);
-    entry.gain.connect(entry.analyser);
-    entry.analyser.connect(audio.destination);
-    if (sink) entry.gain.connect(sink);
-
-    entry.value = saved[entry.name] !== undefined ? saved[entry.name] : 1;
-    entry.gain.gain.value = entry.value;
-    el.muted = true;
-
-    entries.set(key, entry);
-    return entry;
+    if (!labels.has(entry.key)) labels.set(entry.key, `Speaker ${labels.size + 1}`);
+    return { ...entry, name: labels.get(entry.key) };
   }
 
-  function prune() {
-    for (const [key, entry] of entries) {
-      if (entry.el.isConnected && entry.el.srcObject) continue;
-      entry.gain.disconnect();
-      entries.delete(key);
+  function merge() {
+    const list = [];
+    const totals = { remote: 0, webaudio: 0, element: 0, slots: 0 };
+    const cutoff = Date.now() - 2000;
+    for (const [id, frame] of frames) {
+      if (frame.seen < cutoff) {
+        frames.delete(id);
+        continue;
+      }
+      list.push(...frame.entries.map(label));
+      for (const field of Object.keys(totals)) totals[field] += frame.stats[field] || 0;
+    }
+    snapshot = list;
+    stats = totals;
+  }
+
+  function restore() {
+    for (const entry of snapshot) {
+      const wanted = saved[entry.name];
+      if (wanted === undefined || PLACEHOLDER.test(entry.name) || applied.has(entry.key)) continue;
+      applied.add(entry.key);
+      entry.value = wanted;
+      root.MABridge.toMain({ t: 'gain', key: entry.key, value: wanted });
     }
   }
+
+  root.MABridge.onMain((msg, frame) => {
+    if (msg.t === 'tap') {
+      tapped = true;
+      return;
+    }
+    if (msg.t !== 'levels') return;
+    tapped = true;
+    frames.set(frame, { entries: msg.entries, stats: msg.stats || {}, seen: Date.now() });
+    merge();
+    restore();
+  });
+
+  root.MAExt.onRuntimeMessage((msg) => {
+    if (msg.type !== 'meet-assist-audio-status') return;
+    captureStatus = msg.state;
+    captureError = msg.error || '';
+  });
+
+  root.MAExt.sendRuntime({ target: 'meet-assist-worker', type: 'status' }).then((result) => {
+    if (result && result.state) captureStatus = result.state;
+  }).catch(() => {});
+
+  root.MAExt.onRuntimeMessage((msg) => {
+    if (msg.type === 'meet-assist-audio-status') captureStatus = msg.state;
+  });
 
   function list() {
-    context();
-    for (const el of elements()) attach(el);
-    prune();
-    return Array.from(entries.values());
+    root.MABridge.toMain({ t: 'poll' });
+    return snapshot;
   }
 
   function setGain(key, value) {
-    const entry = entries.get(key);
+    const entry = snapshot.find((item) => item.key === key);
     if (!entry) return;
     entry.value = value;
-    entry.gain.gain.value = value;
-    entry.el.muted = true;
-    saved[entry.name] = value;
+    if (!PLACEHOLDER.test(entry.name)) saved[entry.name] = value;
+    root.MABridge.toMain({ t: 'gain', key, value });
     root.MAExt.set({ [STORE]: saved });
   }
 
   function setNormalize(on) {
     normalize = on;
-    for (const entry of entries.values()) shape(ctx, entry);
+    root.MABridge.toMain({ t: 'normalize', on });
+  }
+
+  function setMasterGain(value) {
+    masterGain = Math.max(0, Math.min(3, Number(value)));
+    root.MAExt.set({ masterGain });
+    if (captureStatus === 'ready') {
+      root.MAExt.sendRuntime({ target: 'meet-assist-worker', type: 'gain', value: masterGain }).catch(() => {});
+    }
   }
 
   function level(entry) {
-    entry.analyser.getByteTimeDomainData(entry.buffer);
-    let sum = 0;
-    for (const sample of entry.buffer) {
-      const offset = (sample - 128) / 128;
-      sum += offset * offset;
-    }
-    return Math.min(Math.sqrt(sum / entry.buffer.length) * 3, 1);
+    return entry.level || 0;
   }
 
   function mixed() {
-    const audio = context();
-    if (!sink) {
-      sink = audio.createMediaStreamDestination();
-      for (const entry of entries.values()) entry.gain.connect(sink);
-    }
-    return sink.stream;
+    return new MediaStream();
   }
 
-  function release() {
-    for (const entry of entries.values()) {
-      entry.gain.disconnect();
-      entry.el.muted = false;
-    }
-    entries.clear();
-    sink = null;
-    if (ctx) ctx.close();
-    ctx = null;
-  }
-
-  root.MAExt.get({ [STORE]: {} }).then((stored) => {
+  root.MAExt.get({ [STORE]: {}, masterGain: 1 }).then((stored) => {
     saved = stored[STORE] || {};
+    for (const name of Object.keys(saved)) if (PLACEHOLDER.test(name)) delete saved[name];
+    const value = Number(stored.masterGain);
+    masterGain = Number.isFinite(value) ? Math.max(0, Math.min(3, value)) : 1;
+    root.MAExt.set({ [STORE]: saved, masterGain });
   });
 
   root.MAAudio = {
     list,
     setGain,
+    setMasterGain,
+    masterGain: () => masterGain,
+    captureStatus: () => captureStatus,
+    captureError: () => captureError,
     setNormalize,
     level,
     mixed,
-    release,
+    release: () => {},
     isNormalized: () => normalize,
-    count: () => entries.size,
+    isTapped: () => tapped,
+    stats: () => stats,
+    count: () => snapshot.length,
   };
 })(window);

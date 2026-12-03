@@ -2,15 +2,33 @@
   "manifest_version": 3,
   "name": "Meet Assist",
   "version": "0.1.0",
-  "description": "Theater mode, floating share, per-person volume, chat saving, frame capture and local recording for Google Meet.",
+  "description": "Theater mode, incoming audio volume, chat saving, frame capture and local recording for Google Meet.",
   "permissions": [
     "clipboardWrite",
-    "storage"
+    "storage",
+    "offscreen",
+    "tabCapture"
   ],
+  "background": {
+    "service_worker": "service-worker.js"
+  },
   "host_permissions": [
     "https://meet.google.com/*"
   ],
   "content_scripts": [
+    {
+      "matches": [
+        "https://meet.google.com/*"
+      ],
+      "all_frames": true,
+      "run_at": "document_start",
+      "world": "MAIN",
+      "js": [
+        "src/content/identity.js",
+        "src/main/tap.js"
+      ],
+      "match_origin_as_fallback": true
+    },
     {
       "matches": [
         "https://meet.google.com/*"
@@ -23,6 +41,7 @@
         "src/shared/coords.js",
         "src/shared/room.js",
         "src/content/identity.js",
+        "src/content/bridge.js",
         "src/content/sources.js",
         "src/shared/debug.js",
         "src/content/sourcecard.js",

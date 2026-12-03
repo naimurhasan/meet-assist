@@ -33,6 +33,11 @@
     return window.MAMixer.isOpen() ? null : 'volume panel closed';
   }
 
+  function openMixer() {
+    if (!window.MAMixer.isOpen()) window.MAMixer.open();
+    return null;
+  }
+
   async function capture() {
     return window.MACapture.grab(source());
   }
@@ -77,7 +82,7 @@
       },
       {
         key: 'volume',
-        label: () => 'Volume per person',
+        label: () => 'Volume control (Beta)',
         hint: 'Alt+V',
         active: () => window.MAMixer.isOpen(),
         onClick: mixer,
@@ -135,7 +140,7 @@
         respond({ theater: window.MATheater.isOpen(), recording: window.MARecord.isRecording() });
         return true;
       }
-      const actions = { theater, float, mixer, capture, record, chat: () => chat('md') };
+      const actions = { theater, float, mixer, 'mixer.open': openMixer, capture, record, chat: () => chat('md') };
       if (actions[msg.t]) perform(actions[msg.t]);
       return false;
     });

@@ -3,7 +3,7 @@
 # Meet Assist
 
 **Google Meet, with the parts that are missing.** Fullscreen a shared screen properly, keep
-it on top of other apps, set volume per person, save the chat, grab screenshots, record
+it on top of other apps, control incoming audio, save the chat, grab screenshots, record
 locally.
 
 No server · no account · no sign-in · nothing leaves your machine
@@ -22,7 +22,7 @@ same menu for when you are not looking at the call.
 | <img src="docs/icons/theater.svg" width="52" alt=""> | **Theater mode** <br> `Alt+F` | Fullscreen a shared screen with **no sidebar, no tiles, no chrome**. Meet offers no way to do this. |
 | <img src="docs/icons/picker.svg" width="52" alt=""> | **Source picker** <br> `Alt+G`, `1`–`9` | Live thumbnails of every stream, labelled **screen / camera**. Click to **lock** it so Meet cannot swap it away. |
 | <img src="docs/icons/float.svg" width="52" alt=""> | **Float** <br> `Alt+P` | Keep the share **on top of every other app** while you work. Annotations others draw show up here too. |
-| <img src="docs/icons/volume.svg" width="52" alt=""> | **Volume per person** <br> `Alt+V` | A slider per participant, 0–300%, with live level meters. One switch **evens out quiet and loud voices**. |
+| <img src="docs/icons/volume.svg" width="52" alt=""> | **Volume control (Beta)** <br> `Alt+V` | Experimental master control for all sound in the Meet tab, 0–300%. **Per-participant volume is not implemented yet.** |
 | <img src="docs/icons/capture.svg" width="52" alt=""> | **Screenshot** <br> `Alt+S` | Saves the current frame at **full native resolution**. No more photographing your own screen. |
 | <img src="docs/icons/chat.svg" width="52" alt=""> | **Save the chat** <br> `Alt+C` | Free accounts lose chat when the call ends. Exports **Markdown or JSON**, with authors and times. |
 | <img src="docs/icons/record.svg" width="52" alt=""> | **Record locally** <br> `Alt+R` | **Asks what to record** — one stream, or everything in the tab — then writes a WebM with audio. |
@@ -74,8 +74,21 @@ So theater mode and Float **re-display** rather than copy: no re-encoding, no ex
 bandwidth, no quality loss. Meet's interface is never hidden or restyled — it is simply
 covered — so there is no CSS fight to lose when Meet changes.
 
-Audio takes the same approach in reverse: every incoming track is routed through a Web Audio
-gain node, with the original element muted so nothing plays twice.
+Chrome's master audio control captures the active Meet tab after you start it from the
+extension popup. The captured tab audio is routed through an offscreen Web Audio gain node
+and back to the speakers. This controls all audio in that tab together; it does not separate
+speakers. The audio stays on your device.
+
+### Help wanted: per-participant volume
+
+Per-participant volume is the intended feature, but Meet's current playback path has not yet
+been reliably isolated by participant. If you can help identify a stable way to map each
+remote audio track to its playback output without disrupting the call, please open an issue
+or pull request with the Chrome version, a two-person test result, and any relevant console
+or WebRTC diagnostics. Do not include call recordings or private participant information.
+
+That script must be in place before Meet starts the call, which is why a **page reload** is
+needed after installing or updating.
 
 Nothing depends on Meet's class names, which are obfuscated and churn constantly. The
 Meet-specific parts are deliberately soft and fail gracefully:
@@ -105,9 +118,8 @@ you to confirm you have permission. That is a prompt, not a safeguard.
 
 - Chat capture only sees messages that arrive **while you are in the call**. Anything sent
   before you joined never reached your browser.
-- Per-person volume depends on Meet exposing participant audio as separate tracks. Where it
-  does not, recording falls back to tab audio and the mixer stays empty. Run
-  `MADebug.report()` in the console to see what your Meet is doing.
+- The source meters need the page reloaded before the call connects, because the track tap
+  installs at page load. The master tab control can start during a call.
 - No mobile, and nothing works in client-side-encrypted meetings.
 - Annotation is **not** included — Meet has it built in. See [TODO.md](TODO.md).
 
